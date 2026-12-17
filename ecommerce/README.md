@@ -14,7 +14,7 @@ Appliquez aussi l'overlay `hakuna-starter-variants/espace-client` si vous voulez
 |---|---|
 | `product` | Produit (nom, slug, prix, stock, images, catégorie, i18n) |
 | `product-category` | Catégorie de produits (i18n) |
-| `order` | Commande liée au compte client quand l'email Stripe correspond à un compte |
+| `order` | Commande liée au compte client quand l'email Stripe correspond à un compte, avec numéro et URL de suivi |
 | `product-record` | Dossier produit avec propriétaire principal et comptes partagés |
 
 **Composants partagés Strapi (`src/components/shop/`) :**
@@ -88,6 +88,10 @@ Si vous activez le flow claim produit, configurer aussi dans **Authenticated** :
 - `product-record` : `find`, `findOne`
 
 Créer un token API **read-only** et un token **full-access** (pour le webhook).
+
+Pour communiquer le suivi au client, renseigner **Numéro de suivi** et **URL de
+suivi** dans la commande Strapi. Le numéro devient un lien dans le détail de
+commande de l'espace client.
 
 Ordre recommandé des overlays pour le claim produit :
 1. `espace-client`

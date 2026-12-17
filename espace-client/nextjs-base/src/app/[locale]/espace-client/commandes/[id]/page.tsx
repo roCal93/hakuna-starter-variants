@@ -46,6 +46,8 @@ interface Order {
   total: number
   currency: string
   notes?: string
+  trackingNumber?: string
+  trackingUrl?: string
 }
 
 interface StrapiList<T> {
@@ -68,6 +70,19 @@ const STATUS_COLORS: Record<string, string> = {
   cancelled: 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-300',
   refunded:
     'bg-orange-100 text-orange-800 dark:bg-orange-900 dark:text-orange-300',
+}
+
+function getTrackingHref(value?: string) {
+  if (!value?.trim()) return null
+
+  try {
+    const url = new URL(value.trim())
+    return url.protocol === 'http:' || url.protocol === 'https:'
+      ? url.toString()
+      : null
+  } catch {
+    return null
+  }
 }
 
 export default async function CommandeDetailPage({
@@ -98,6 +113,7 @@ export default async function CommandeDetailPage({
   const order = json.data?.[0]
   if (!order) notFound()
 
+  const trackingHref = getTrackingHref(order.trackingUrl)
   const addr = order.shippingAddress
 
   const productSlugs = [
@@ -242,6 +258,33 @@ export default async function CommandeDetailPage({
             </p>
             <p>{addr.country}</p>
           </address>
+        </section>
+      )}
+
+      {order.trackingNumber && (
+        <section className="mt-6 rounded-2xl border border-neutral-200 bg-white p-6 shadow-sm dark:border-neutral-700 dark:bg-neutral-900">
+          <h2 className="text-base font-semibold text-neutral-800 mb-3 dark:text-neutral-100">
+            Suivi de la livraison
+          </h2>
+          {trackingHref ? (
+            <a
+              href={trackingHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-medium text-blue-700 underline underline-offset-4 hover:text-blue-900 dark:text-blue-300 dark:hover:text-blue-200"
+            >
+              {order.trackingNumber}
+            </a>
+          ) : (
+            <div>
+              <p className="font-medium text-neutral-700 dark:text-neutral-200">
+                {order.trackingNumber}
+              </p>
+              <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
+                Le lien de suivi n’est pas disponible pour le moment.
+              </p>
+            </div>
+          )}
         </section>
       )}
 
