@@ -2,9 +2,24 @@ import type { Core } from "@strapi/strapi";
 
 const PRODUCT_RECORD_LAYOUT_KEY =
   "plugin_content_manager_configuration_content_types::api::product-record.product-record";
+const ORDER_LAYOUT_KEY =
+  "plugin_content_manager_configuration_content_types::api::order.order";
 const SHARED_OWNERS_LABEL = "Comptes partagés via QR";
 const SHARED_OWNERS_DESCRIPTION =
   "Comptes supplémentaires autorisés à consulter ce dossier après scan du QR code. Le propriétaire principal reste inchangé.";
+const ORDER_TRACKING_FIELDS = [
+  {
+    name: "trackingNumber",
+    label: "Numéro de suivi",
+    description: "Numéro de suivi affiché au client dans le détail de commande.",
+  },
+  {
+    name: "trackingUrl",
+    label: "URL de suivi",
+    description:
+      "Lien HTTP(S) vers le suivi transporteur, ouvert lorsque le client clique sur le numéro.",
+  },
+] as const;
 
 type LayoutField = {
   name?: string;
@@ -118,8 +133,95 @@ async function ensureProductRecordSharedOwnersLayout(strapi: Core.Strapi) {
   }
 }
 
+async function ensureOrderTrackingLayout(strapi: Core.Strapi) {
+  try {
+    const db = strapi.db.connection;
+    const entry = await db("strapi_core_store_settings")
+      .select("value")
+      .where({ key: ORDER_LAYOUT_KEY })
+      .first();
+
+    if (!entry?.value) return;
+
+    const configuration = JSON.parse(
+      entry.value
+    ) as ContentManagerConfiguration;
+    const editLayout = configuration.layouts?.edit;
+    if (!editLayout?.length) return;
+
+    const nextEditLayout = [...editLayout];
+    const missingFields = ORDER_TRACKING_FIELDS.filter(
+      ({ name }) => !nextEditLayout.some((row) =>
+        row.some((field) => field.name === name)
+      )
+    );
+    if (missingFields.length) {
+      const statusIndex = nextEditLayout.findIndex((row) =>
+        row.some((field) => field.name === "status")
+      );
+      nextEditLayout.splice(
+        statusIndex === -1 ? nextEditLayout.length : statusIndex + 1,
+        0,
+        missingFields.map(({ name }) => ({ name, size: 6 }))
+      );
+    }
+
+    const nextMetadatas = { ...(configuration.metadatas ?? {}) };
+    let hasMetadataChanges = false;
+    for (const { name, label, description } of ORDER_TRACKING_FIELDS) {
+      const existingMetadata = configuration.metadatas?.[name];
+      const hasMetadataChanged =
+        existingMetadata?.edit?.label !== label ||
+        existingMetadata?.edit?.description !== description ||
+        existingMetadata?.edit?.visible !== true ||
+        existingMetadata?.edit?.editable !== true ||
+        existingMetadata?.list?.label !== label ||
+        existingMetadata?.list?.searchable !== true ||
+        existingMetadata?.list?.sortable !== false;
+      if (!hasMetadataChanged) continue;
+
+      hasMetadataChanges = true;
+      nextMetadatas[name] = {
+        ...existingMetadata,
+        edit: {
+          ...existingMetadata?.edit,
+          label,
+          description,
+          visible: true,
+          editable: true,
+        },
+        list: {
+          ...existingMetadata?.list,
+          label,
+          searchable: true,
+          sortable: false,
+        },
+      };
+    }
+
+    if (!missingFields.length && !hasMetadataChanges) return;
+
+    configuration.layouts = {
+      ...configuration.layouts,
+      edit: nextEditLayout,
+    };
+    configuration.metadatas = nextMetadatas;
+
+    await db("strapi_core_store_settings")
+      .where({ key: ORDER_LAYOUT_KEY })
+      .update({ value: JSON.stringify(configuration) });
+    strapi.log.info("[bootstrap] Updated order tracking fields layout");
+  } catch (error) {
+    strapi.log.error(
+      "[bootstrap] Failed to update order tracking fields layout:",
+      error
+    );
+  }
+}
+
 export default {
   async bootstrap({ strapi }: { strapi: Core.Strapi }) {
     await ensureProductRecordSharedOwnersLayout(strapi);
+    await ensureOrderTrackingLayout(strapi);
   },
 };
