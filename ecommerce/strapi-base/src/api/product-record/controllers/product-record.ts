@@ -45,16 +45,30 @@ export default factories.createCoreController(MODEL_UID, ({ strapi }) => ({
     await this.validateQuery(ctx);
     const sanitizedQuery = await this.sanitizeQuery(ctx);
 
+    const userFilters =
+      sanitizedQuery.filters &&
+      typeof sanitizedQuery.filters === "object" &&
+      !Array.isArray(sanitizedQuery.filters)
+        ? [sanitizedQuery.filters]
+        : [];
+    const ownerFilter = {
+      $or: [
+        { owner: { id: { $eq: user.id } } },
+        { sharedOwners: { id: { $eq: user.id } } },
+      ],
+    };
+
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const entries = await (strapi.documents(MODEL_UID) as any).findMany({
       ...sanitizedQuery,
-      ...(isAdmin && adminAll
-        ? {}
-        : { filters: { owner: { id: { $eq: user.id } } } }),
+      ...(!(isAdmin && adminAll)
+        ? { filters: { $and: [...userFilters, ownerFilter] } }
+        : {}),
       populate: mergePopulate(sanitizedQuery.populate, {
         product: true,
         order: true,
         owner: true,
+        sharedOwners: true,
       }),
     });
 
@@ -78,6 +92,7 @@ export default factories.createCoreController(MODEL_UID, ({ strapi }) => ({
       documentId: id,
       populate: mergePopulate(sanitizedQuery.populate, {
         owner: true,
+        sharedOwners: true,
         product: true,
         order: true,
       }),
@@ -86,7 +101,14 @@ export default factories.createCoreController(MODEL_UID, ({ strapi }) => ({
     if (!entry) return ctx.notFound("Dossier produit introuvable");
 
     const ownerId = (entry.owner as { id: number } | null)?.id;
-    if (ownerId !== user.id && !isAdmin) return ctx.forbidden("Accès refusé");
+    const isSharedOwner =
+      Array.isArray(entry.sharedOwners) &&
+      entry.sharedOwners.some(
+        (sharedOwner: { id: number }) => sharedOwner.id === user.id
+      );
+    if (ownerId !== user.id && !isSharedOwner && !isAdmin) {
+      return ctx.forbidden("Accès refusé");
+    }
 
     return { data: entry };
   },
@@ -189,14 +211,18 @@ export default factories.createCoreController(MODEL_UID, ({ strapi }) => ({
     }
 
     let productRecord:
-      | { documentId: string; owner?: { id: number } | null }
+      | {
+          documentId: string;
+          owner?: { id: number } | null;
+          sharedOwners?: Array<{ id: number }>;
+        }
       | undefined;
 
     if (productRecordDocumentId) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       productRecord = await (strapi.documents(MODEL_UID) as any).findOne({
         documentId: productRecordDocumentId,
-        populate: ["owner"],
+        populate: ["owner", "sharedOwners"],
       });
     } else if (
       typeof parsedProductRecordId === "number" &&
@@ -205,21 +231,29 @@ export default factories.createCoreController(MODEL_UID, ({ strapi }) => ({
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const records = await (strapi.documents(MODEL_UID) as any).findMany({
         filters: { id: { $eq: parsedProductRecordId } },
-        populate: ["owner"],
+        populate: ["owner", "sharedOwners"],
         limit: 1,
       });
       productRecord = records[0] as
-        | { documentId: string; owner?: { id: number } | null }
+        | {
+            documentId: string;
+            owner?: { id: number } | null;
+            sharedOwners?: Array<{ id: number }>;
+          }
         | undefined;
     } else {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const records = await (strapi.documents(MODEL_UID) as any).findMany({
         filters: { product: { documentId: { $eq: productDocumentId } } },
-        populate: ["owner"],
+        populate: ["owner", "sharedOwners"],
         limit: 1,
       });
       productRecord = records[0] as
-        | { documentId: string; owner?: { id: number } | null }
+        | {
+            documentId: string;
+            owner?: { id: number } | null;
+            sharedOwners?: Array<{ id: number }>;
+          }
         | undefined;
     }
 
@@ -229,11 +263,41 @@ export default factories.createCoreController(MODEL_UID, ({ strapi }) => ({
 
     const currentOwnerId = productRecord.owner?.id;
     if (currentOwnerId && currentOwnerId !== user.id && !shouldForce) {
+      const alreadyShared = productRecord.sharedOwners?.some(
+        (sharedOwner) => sharedOwner.id === user.id
+      );
+
+      if (!alreadyShared) {
+        if (!user.documentId) {
+          return ctx.internalServerError("Identifiant utilisateur manquant");
+        }
+
+        const sharedOwnersUpdate: Record<string, unknown> = {
+          status: "owned",
+          sharedOwners: {
+            connect: [{ documentId: user.documentId }],
+          },
+        };
+        if (orderDocumentId) {
+          sharedOwnersUpdate.order = {
+            connect: [{ documentId: orderDocumentId }],
+          };
+        }
+
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        await (strapi.documents(MODEL_UID) as any).update({
+          documentId: productRecord.documentId,
+          data: sharedOwnersUpdate,
+        });
+      }
+
       return ctx.send({
-        success: false,
-        reason: "already_assigned",
+        success: true,
         productRecordDocumentId: productRecord.documentId,
-        currentOwnerId,
+        ownerId: currentOwnerId,
+        sharedOwnerId: user.id,
+        shared: true,
+        replacedExistingOwner: false,
       });
     }
 

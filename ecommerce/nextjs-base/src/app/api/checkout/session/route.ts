@@ -55,6 +55,42 @@ function toPublicImageUrl(url: string | null | undefined): string[] {
   return [url];
 }
 
+async function getAuthenticatedCustomer(
+  request: NextRequest
+): Promise<{ id: number; email: string } | null> {
+  const jwt = request.cookies.get("strapi_session_jwt")?.value;
+  const strapiUrl = process.env.NEXT_PUBLIC_STRAPI_URL;
+  if (!jwt || !strapiUrl) return null;
+
+  const response = await fetch(`${strapiUrl}/api/users/me`, {
+    headers: { Authorization: `Bearer ${jwt}` },
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    if (response.status !== 401 && response.status !== 403) {
+      console.warn(
+        `[checkout/session] Could not verify customer session (${response.status})`
+      );
+    }
+    return null;
+  }
+
+  const customer = (await response.json()) as {
+    id?: number;
+    email?: string;
+  };
+  if (
+    typeof customer.id !== "number" ||
+    !Number.isSafeInteger(customer.id) ||
+    customer.id <= 0 ||
+    !customer.email?.trim()
+  ) {
+    return null;
+  }
+
+  return { id: customer.id, email: customer.email.trim() };
+}
+
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
@@ -105,6 +141,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const customer = await getAuthenticatedCustomer(request);
+
     const lineItems = items.map((item) => {
       // Use the server-side price from Strapi, never the client-supplied one
       const verifiedPrice = strapiPrices.get(item.documentId)!.price;
@@ -128,6 +166,7 @@ export async function POST(request: NextRequest) {
     const session = await getStripe().checkout.sessions.create({
       mode: "payment",
       line_items: lineItems,
+      ...(customer ? { customer_email: customer.email } : {}),
       locale: locale === "fr" ? "fr" : "en",
       shipping_address_collection: {
         allowed_countries: ["FR", "BE", "CH", "LU", "MC"],
@@ -137,6 +176,7 @@ export async function POST(request: NextRequest) {
       cancel_url: `${siteUrl}/${locale}/panier?cancelled=1`,
       metadata: {
         locale,
+        ...(customer ? { customerId: String(customer.id) } : {}),
         cartItems: JSON.stringify(
           items.map((i) => ({
             id: i.id,

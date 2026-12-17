@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { auth } from '@/auth'
+import { getCurrentStrapiUser } from '@/lib/strapi-session-cookie'
 import {
   Document,
   type DocumentProps,
@@ -280,6 +281,7 @@ export async function GET(
   if (!session || !sessionEmail) {
     return NextResponse.json({ error: 'Non authentifié' }, { status: 401 })
   }
+  const strapiUser = await getCurrentStrapiUser()
 
   const { orderId } = await params
   const strapiUrl = process.env.NEXT_PUBLIC_STRAPI_URL
@@ -292,10 +294,13 @@ export async function GET(
     )
   }
 
+  const accountFilter = strapiUser
+    ? `&filters[$or][0][customer][id][$eq]=${strapiUser.id}&filters[$or][1][customerEmail][$eqi]=${encodeURIComponent(sessionEmail)}`
+    : `&filters[customerEmail][$eqi]=${encodeURIComponent(sessionEmail)}`
   const query =
     `${strapiUrl}/api/orders` +
     `?filters[documentId][$eq]=${encodeURIComponent(orderId)}` +
-    `&filters[customerEmail][$eqi]=${encodeURIComponent(sessionEmail)}` +
+    accountFilter +
     '&populate=*'
 
   const res = await fetch(query, {

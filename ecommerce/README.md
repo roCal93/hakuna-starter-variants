@@ -14,8 +14,8 @@ Appliquez aussi l'overlay `hakuna-starter-variants/espace-client` si vous voulez
 |---|---|
 | `product` | Produit (nom, slug, prix, stock, images, catégorie, i18n) |
 | `product-category` | Catégorie de produits (i18n) |
-| `order` | Commande créée automatiquement après paiement Stripe |
-| `product-record` | Dossier produit (propriété client) et assignation propriétaire |
+| `order` | Commande liée au compte client quand l'email Stripe correspond à un compte |
+| `product-record` | Dossier produit avec propriétaire principal et comptes partagés |
 
 **Composants partagés Strapi (`src/components/shop/`) :**
 - `order-line-item` — ligne d'article dans une commande
@@ -32,12 +32,25 @@ Appliquez aussi l'overlay `hakuna-starter-variants/espace-client` si vous voulez
 - `[locale]/activation` — entrée courte d'activation produit
 - `[locale]/espace-client/activation` — page d'activation produit
 - `[locale]/espace-client/claim` — fallback de saisie code
+- `[locale]/espace-client/factures` — factures des commandes en ligne (avec l'overlay `espace-client`)
 
 **API routes :**
 - `POST /api/checkout/session` — crée une Stripe Checkout Session
 - `POST /api/webhooks/stripe` — webhook Stripe → crée l'ordre dans Strapi
 - `POST /api/product-claim` — associe un dossier produit au compte client
 - `GET /api/product-claim/link` — génère lien + code d'activation
+
+Le checkout vérifie le cookie de session Strapi côté serveur. Si l'acheteur est
+connecté, son identifiant est transmis dans les métadonnées Stripe puis lié à
+l'ordre; les achats invités sont associés par email lorsqu'un compte correspond.
+Les écrans de compte gardent le filtre email en secours pour les commandes
+anciennes. Le webhook déduplique les commandes via l'identifiant de session
+Stripe persisté dans Strapi, sans bloquer les nouvelles tentatives après un
+échec de traitement.
+
+Un claim QR n'écrase pas le propriétaire principal d'un dossier déjà attribué :
+il ajoute le compte connecté à `sharedOwners`. Si le dossier n'a pas encore de
+propriétaire, le premier claim devient propriétaire principal.
 
 **Composants cart :**
 - `CartContext` — état global du panier (React Context + useReducer + localStorage)
@@ -134,6 +147,6 @@ Copier le `whsec_...` affiché dans `STRIPE_WEBHOOK_SECRET`.
 |---|---|
 | **Stripe Checkout hosted** | Aucun scope PCI, robuste, supporte Apple Pay/Google Pay d'office |
 | **Cart localStorage** | Pas de session serveur, persistant entre visites, fonctionne sans compte |
-| **Comptes optionnels** | MVP guest checkout, espace compte via Strapi users-permissions en phase 2 |
+| **Comptes optionnels** | Checkout invité conservé; l'overlay `espace-client` active l'association aux comptes |
 | **Orders dans Strapi + Stripe** | Reporting interne Strapi + réconciliation Stripe dashboard |
 | **next-intl** | Standard App Router, routing `[locale]`, messages typés |

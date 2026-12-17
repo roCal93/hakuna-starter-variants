@@ -355,8 +355,33 @@ export default {
       const order = await (strapi.documents('api::order.order') as any).findOne({
         documentId: orderDocumentId,
         fields: ['documentId', 'customerEmail', 'customerName', 'status', 'total', 'currency'],
-        populate: ['lineItems'],
+        populate: ['lineItems', 'customer'],
       })
+
+      const customerEmail = toText(order?.customerEmail).toLowerCase()
+      if (customerEmail && !order?.customer) {
+        try {
+          const customer = await strapi
+            .query('plugin::users-permissions.user')
+            .findOne({
+              where: { email: { $eqi: customerEmail } },
+              select: ['id'],
+            })
+
+          if (customer) {
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            await (strapi.documents('api::order.order') as any).update({
+              documentId: orderDocumentId,
+              data: { customer: customer.id },
+            })
+          }
+        } catch (associationErr) {
+          strapi.log.error(
+            '[order lifecycle] customer association error:',
+            associationErr
+          )
+        }
+      }
 
       try {
         await sendOrderConfirmationEmail({

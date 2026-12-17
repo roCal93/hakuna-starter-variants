@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { revalidatePath, revalidateTag } from 'next/cache'
 import { validateStripeWebhookSignature } from '@/lib/webhook-validation'
-import { checkRateLimit } from '@/lib/rate-limit'
 import type Stripe from 'stripe'
 
 export const runtime = 'nodejs'
@@ -179,6 +178,10 @@ async function createOrderInStrapi(
       status: 'paid',
       customerEmail: session.customer_details?.email ?? '',
       customerName: session.customer_details?.name ?? '',
+      ...(Number.isSafeInteger(Number(session.metadata?.customerId)) &&
+      Number(session.metadata?.customerId) > 0
+        ? { customer: Number(session.metadata?.customerId) }
+        : {}),
       lineItems,
       shippingAddress,
       subtotal,
@@ -274,16 +277,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   } catch (err) {
     console.error('[webhook] Signature validation failed:', err)
     return NextResponse.json({ error: 'Invalid signature' }, { status: 400 })
-  }
-
-  // Idempotency guard: ignore duplicate delivery of the same Stripe event
-  const eventDedup = await checkRateLimit({
-    key: `stripe:event:${event.id}`,
-    limit: 1,
-    windowMs: 7 * 24 * 60 * 60 * 1000, // 7 days
-  })
-  if (!eventDedup.allowed) {
-    return NextResponse.json({ received: true, duplicate: true })
   }
 
   try {
