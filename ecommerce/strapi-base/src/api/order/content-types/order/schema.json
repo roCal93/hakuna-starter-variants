@@ -31,6 +31,11 @@
       "type": "email",
       "required": true
     },
+    "customer": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::users-permissions.user"
+    },
     "customerName": {
       "type": "string",
       "required": true

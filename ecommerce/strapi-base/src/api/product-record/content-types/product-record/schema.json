@@ -26,6 +26,11 @@
       "relation": "manyToOne",
       "target": "plugin::users-permissions.user"
     },
+    "sharedOwners": {
+      "type": "relation",
+      "relation": "manyToMany",
+      "target": "plugin::users-permissions.user"
+    },
     "order": {
       "type": "relation",
       "relation": "manyToOne",

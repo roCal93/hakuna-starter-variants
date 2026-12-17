@@ -67,7 +67,7 @@ export default async function CommandesPage({
   const headers = { Authorization: `Bearer ${token}` }
 
   const res = await fetch(
-    `${strapiUrl}/api/orders?filters[customerEmail][$eq]=${encodeURIComponent(strapiUser.email)}&sort=createdAt:desc&populate=*`,
+    `${strapiUrl}/api/orders?filters[$or][0][customer][id][$eq]=${strapiUser.id}&filters[$or][1][customerEmail][$eqi]=${encodeURIComponent(strapiUser.email.trim().toLowerCase())}&sort=createdAt:desc&populate=*`,
     { headers, cache: 'no-store' }
   )
   const json = res.ok ? ((await res.json()) as StrapiList<Order>) : { data: [] }

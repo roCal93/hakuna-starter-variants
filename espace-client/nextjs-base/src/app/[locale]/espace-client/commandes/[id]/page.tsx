@@ -85,7 +85,8 @@ export default async function CommandeDetailPage({
   const query =
     `${strapiUrl}/api/orders` +
     `?filters[documentId][$eq]=${encodeURIComponent(id)}` +
-    `&filters[customerEmail][$eqi]=${encodeURIComponent(sessionEmail)}` +
+    `&filters[$or][0][customer][id][$eq]=${strapiUser.id}` +
+    `&filters[$or][1][customerEmail][$eqi]=${encodeURIComponent(sessionEmail)}` +
     '&populate=*'
 
   const res = await fetch(query, {
